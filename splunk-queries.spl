@@ -1,0 +1,34 @@
+# 1. Failed and successful logons for the test account
+index=windows (EventCode=4624 OR EventCode=4625) Account_Name=SOC_project
+| table _time EventCode Account_Name Failure_Reason Source_Network_Address host
+| sort _time
+
+# 2. Account creation, group add, special privileges
+index=windows (EventCode=4720 OR EventCode=4732 OR EventCode=4672)
+| table _time EventCode Account_Name
+
+# 3. Raw failed-logon detail (Status, Sub Status, Logon Type)
+index=windows EventCode=4625
+| table _time host EventCode _raw
+| sort - _time
+
+# 4. Brute-force detection (save as alert: every 5 min, last 5 min, trigger if results > 0)
+index=windows EventCode=4625
+| eval user=mvindex(Account_Name,-1)
+| stats count by user, Source_Network_Address
+| where count>=3
+
+# 5. Dashboard: failed vs successful logons over time
+index=windows (EventCode=4624 OR EventCode=4625)
+| timechart count by EventCode
+
+# 6. Dashboard: top source IPs of failed logons
+index=windows EventCode=4625
+| stats count by Source_Network_Address
+| sort - count
+
+# 7. Distinguish wrong password vs unknown user (check Sub_Status in raw event)
+# 0xC000006A = valid user, wrong password | 0xC0000064 = user does not exist
+index=windows EventCode=4625
+| rex field=_raw "Sub Status:\s+(?<sub_status>0x[0-9A-Fa-f]+)"
+| stats count by sub_status
